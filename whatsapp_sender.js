@@ -136,20 +136,17 @@ async function handleLine(line) {
   const id = typeof request?.id === 'string' ? request.id : null;
 
   if (
-    !id ||
-    id.length > 128 ||
-    typeof request.message !== 'string' ||
-    !request.message.trim() ||
-    request.message.length > 4096
-  ) {
-    emit({
-      event: 'error',
-      id,
-      error: 'Provide a string id and nonempty message, maximum 4096 characters.',
-    });
-    return;
-  }
-
+  !id ||
+  typeof request.message !== 'string' ||
+  !request.message.trim()
+) {
+  emit({
+    event: 'error',
+    id,
+    error: 'Provide a string id and a nonempty text message.',
+  });
+  return;
+}
   if (!ready || stopping) {
     emit({
       event: 'error',
