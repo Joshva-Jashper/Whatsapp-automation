@@ -6,7 +6,7 @@ from playwright_website import Get_Message_from_Website
 from playwright.sync_api import sync_playwright
 from conftest import authenticated_page as open_authenticated_page
 
-WaitTime = 60  # 30 mins wait.
+WaitTime = 60*30  # 30 mins wait.
 IST = ZoneInfo("Asia/Kolkata")
 
 with (
