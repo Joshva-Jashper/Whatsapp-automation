@@ -33,12 +33,26 @@ class WhatsAppSender:
         )
         threading.Thread(target=self._read_output, daemon=True).start()
         try:
+            phase = 'waiting for QR scan and authentication'
             deadline = time.monotonic() + startup_timeout
             while True:
-                event = self._next_event(max(0, deadline - time.monotonic()))
+                try:
+                    event = self._next_event(max(0, deadline - time.monotonic()))
+                except TimeoutError:
+                    raise TimeoutError(
+                        f'WhatsApp startup timed out after {startup_timeout}s while {phase}. '
+                        'No messages were sent. Restart to try again.'
+                    ) from None
                 if event.get('event') == 'ready':
                     break
                 self._raise_event(event)
+                next_phase = {
+                    'authenticated': 'loading WhatsApp',
+                    'resolving_groups': 'reading chats and resolving target groups',
+                }.get(event.get('event'))
+                if next_phase and next_phase != phase:
+                    phase = next_phase
+                    deadline = time.monotonic() + startup_timeout
         except BaseException:
             self.close()
             raise

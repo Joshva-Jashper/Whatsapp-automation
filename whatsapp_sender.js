@@ -28,8 +28,11 @@ const client = new Client({
     dataPath: path.join(__dirname, '.wwebjs_auth'),
   }),
   puppeteer: {
-    executablePath: '/usr/bin/chromium',
+    executablePath: require('puppeteer').executablePath(),
     headless: true,
+    args: process.env.WA_DOCKER === '1'
+      ? ['--no-sandbox', '--disable-dev-shm-usage']
+      : [],
   },
 });
 
@@ -262,6 +265,7 @@ client.on('qr', (qr) => {
 
 client.on('authenticated', () => {
   console.error('Authentication accepted.');
+  emit({ event: 'authenticated' });
 });
 
 client.on('loading_screen', (percent, message) => {
@@ -273,14 +277,25 @@ client.on('ready', async () => {
 
   try {
     console.error('WhatsApp ready. Reading chats...');
+    emit({ event: 'resolving_groups' });
 
-    const chats = await client.getChats();
+    // getChats() refreshes metadata and last messages for every chat. Read only
+    // local names/IDs so an unrelated group's network request cannot block us.
+    // WAWebCollections is also the collection used by this version of getChats.
+    const chats = await client.pupPage.evaluate(() => {
+      return window.require('WAWebCollections').Chat.getModelsArray()
+        .map((chat) => ({
+          id: chat.id?._serialized || chat.id?.$1,
+          name: chat.formattedTitle || chat.name || chat.groupMetadata?.subject,
+        }))
+        .filter((chat) => typeof chat.id === 'string' && chat.id.endsWith('@g.us'));
+    });
 
-    console.error(`Retrieved ${chats.length} chats.`);
+    console.error(`Read ${chats.length} group names from the local chat list.`);
 
     const resolvedGroups = [];
     for (const name of groupNames) {
-      const matches = chats.filter((chat) => chat.isGroup && chat.name === name);
+      const matches = chats.filter((chat) => chat.name === name);
       if (matches.length !== 1) {
         emit({
           event: 'fatal',
@@ -289,7 +304,7 @@ client.on('ready', async () => {
         await shutdown(1);
         return;
       }
-      resolvedGroups.push({ name, id: matches[0].id._serialized });
+      resolvedGroups.push({ name, id: matches[0].id });
     }
 
     targetGroups = resolvedGroups;

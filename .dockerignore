@@ -1,0 +1,17 @@
+.git
+.agents
+.aws
+.codex
+.env
+.env.*
+.venv
+venv
+node_modules
+__pycache__
+*.py[cod]
+*.log
+.pytest_cache
+.wwebjs_auth
+.wwebjs_cache
+.auth
+playwright/.auth
