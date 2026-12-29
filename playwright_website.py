@@ -1,12 +1,7 @@
-from playwright.sync_api import Page,expect
-import secrets
-import string
+from playwright.sync_api import Page, expect
+from faker import Faker
 
-
-characters = string.ascii_letters + string.digits + "!@#$%^&*"
-password = "".join(secrets.choice(characters) for _ in range(16))
-
-
+fake = Faker()
 
 def _can_paginate(button):
     return (
@@ -18,7 +13,8 @@ def _can_paginate(button):
 
 
 def Get_Message_from_Website(authenticated_page: Page):
-    Message = ""
+    length = fake.random_int(min=4, max=6)
+    password = fake.numerify("#" * length)
     NewClientPassword = authenticated_page.get_by_placeholder("New Client Password")
     NewClientPassword.fill(password)
     ConfirmClientPassword = authenticated_page.get_by_placeholder("Confirm Client Password")

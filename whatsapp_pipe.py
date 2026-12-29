@@ -12,6 +12,10 @@ import uuid
 
 class WhatsAppSender:
     def __init__(self, group_name, startup_timeout=180):
+        group_names = [group_name] if isinstance(group_name, str) else list(group_name)
+        if not group_names or any(not isinstance(name, str) or not name.strip() for name in group_names):
+            raise ValueError('Provide at least one nonempty group name.')
+        self.group_names = list(dict.fromkeys(group_names))
         self._events = queue.Queue()
         self._lock = threading.Lock()
         self._broken = False
@@ -25,7 +29,7 @@ class WhatsAppSender:
             text=True,
             encoding='utf-8',
             bufsize=1,
-            env={**os.environ, 'WA_GROUP_NAME': group_name},
+            env={**os.environ, 'WA_GROUP_NAMES': json.dumps(self.group_names)},
         )
         threading.Thread(target=self._read_output, daemon=True).start()
         try:
@@ -60,9 +64,11 @@ class WhatsAppSender:
         if event.get('event') in {'fatal', 'disconnected', 'auth_failure', 'error'}:
             raise RuntimeError(event.get('error', 'Sender failed.'))
 
-    def send(self, message, timeout=60):
+    def send(self, message, timeout=None):
         if not isinstance(message, str) or not message.strip():
             raise ValueError('Provide one nonempty text message.')
+        if timeout is None:
+            timeout = 60 * len(self.group_names)
         with self._lock:
             if self._broken or self.process.poll() is not None:
                 raise RuntimeError('Sender unavailable. Check WhatsApp and restart the client.')
@@ -102,7 +108,8 @@ class WhatsAppSender:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Send one WhatsApp message per input using a process pipe.')
-    parser.add_argument('--group', required=True, help='Exact group name; must match only one group.')
+    parser.add_argument('--group', required=True, action='append',
+                        help='Exact group name; repeat --group to send to multiple groups.')
     args = parser.parse_args()
     try:
         with WhatsAppSender(args.group) as sender:

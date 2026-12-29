@@ -8,13 +8,18 @@ function emit(data) {
   process.stdout.write(JSON.stringify(data) + '\n');
 }
 
-const GROUP_NAME = process.env.WA_GROUP_NAME;
-
-if (!GROUP_NAME) {
-  emit({
-    event: 'fatal',
-    error: 'Set WA_GROUP_NAME to the exact target group name.',
-  });
+let groupNames;
+try {
+  groupNames = process.env.WA_GROUP_NAMES
+    ? JSON.parse(process.env.WA_GROUP_NAMES)
+    : [process.env.WA_GROUP_NAME];
+  if (!Array.isArray(groupNames) || !groupNames.length ||
+      groupNames.some((name) => typeof name !== 'string' || !name.trim())) {
+    throw new Error('Provide at least one nonempty group name.');
+  }
+  groupNames = [...new Set(groupNames)];
+} catch (error) {
+  emit({ event: 'fatal', error: `Invalid target groups: ${error.message}` });
   process.exit(1);
 }
 
@@ -29,7 +34,7 @@ const client = new Client({
 });
 
 let ready = false;
-let groupId = null;
+let targetGroups = [];
 let busy = false;
 let stopping = false;
 
@@ -166,16 +171,29 @@ async function handleLine(line) {
   }
 
   busy = true;
+  const submitted = [];
+  let currentGroup = null;
 
   try {
-    const result = await sendWithServerAck(groupId, request.message);
+    for (const group of targetGroups) {
+      currentGroup = group;
+      const result = await sendWithServerAck(group.id, request.message);
+      submitted.push({
+        group: group.name,
+        message_id: result.message.id._serialized,
+        ack: result.ack,
+      });
+    }
 
     emit({
       event: 'submitted',
       status: 'server_acknowledged',
       id,
-      message_id: result.message.id._serialized,
-      ack: result.ack,
+      groups: submitted,
+      ...(submitted.length === 1 ? {
+        message_id: submitted[0].message_id,
+        ack: submitted[0].ack,
+      } : {}),
     });
   } catch (error) {
     ready = false;
@@ -184,7 +202,10 @@ async function handleLine(line) {
       event: 'error',
       id,
       status: 'unknown',
-      error: `Send could not be confirmed: ${error.message}`,
+      groups: submitted,
+      failed_group: currentGroup?.name,
+      error: `Send to "${currentGroup?.name}" could not be confirmed: ${error.message}. ` +
+        `${submitted.length} group(s) already acknowledged; do not retry the whole batch blindly.`,
     });
 
     // Stop rather than automatically retry a possibly sent message.
@@ -257,24 +278,24 @@ client.on('ready', async () => {
 
     console.error(`Retrieved ${chats.length} chats.`);
 
-    const matches = chats.filter(
-      (chat) => chat.isGroup && chat.name === GROUP_NAME
-    );
-
-    if (matches.length !== 1) {
-      emit({
-        event: 'fatal',
-        error: `Expected one group named "${GROUP_NAME}"; found ${matches.length}.`,
-      });
-
-      await shutdown(1);
-      return;
+    const resolvedGroups = [];
+    for (const name of groupNames) {
+      const matches = chats.filter((chat) => chat.isGroup && chat.name === name);
+      if (matches.length !== 1) {
+        emit({
+          event: 'fatal',
+          error: `Expected one group named "${name}"; found ${matches.length}.`,
+        });
+        await shutdown(1);
+        return;
+      }
+      resolvedGroups.push({ name, id: matches[0].id._serialized });
     }
 
-    groupId = matches[0].id._serialized;
+    targetGroups = resolvedGroups;
     ready = true;
 
-    console.error('Target group selected.');
+    console.error(`${targetGroups.length} target group(s) selected.`);
     emit({ event: 'ready' });
   } catch (error) {
     console.error('Group lookup failed:', error);

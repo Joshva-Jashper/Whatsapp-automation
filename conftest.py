@@ -1,22 +1,11 @@
-from contextlib import contextmanager
-from playwright.sync_api import Playwright
-import os
-from dotenv import load_dotenv
-load_dotenv()
+import pytest
+from playwright.sync_api import sync_playwright
 
-@contextmanager
-def authenticated_page(playwright: Playwright):
-    Browser = playwright.chromium.launch(headless = True)
-    try:
-        URL = os.getenv("URL")
-        Context = Browser.new_context()
-        page = Context.new_page()
-        page.goto(URL)
-        SearchField = page.get_by_placeholder("Enter Password")
-        SearchField.fill(os.getenv("Password"))
-        LoginButton = page.get_by_role("button", name = "Login")
-        LoginButton.click()
-        page.locator("tbody").wait_for()
-        yield page
-    finally:
-        Browser.close()
+from website_session import authenticated_page as open_authenticated_page
+
+
+@pytest.fixture(scope="function")
+def authenticated_page():
+    with sync_playwright() as playwright:
+        with open_authenticated_page(playwright) as page:
+            yield page
